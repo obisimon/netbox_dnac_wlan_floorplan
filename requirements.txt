@@ -1,0 +1,6 @@
+flask>=3.0
+requests>=2.31
+pillow>=10.0
+reportlab>=4.0
+waitress>=3.0
+playwright>=1.40

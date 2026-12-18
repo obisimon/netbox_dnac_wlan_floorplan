@@ -1,0 +1,89 @@
+@if (error(); as message) {
+  <p class="error">{{ message }}</p>
+} @else if (report(); as data) {
+  <article class="report" [class.landscape]="data.landscape">
+    @if (data.floors.length > 1) {
+      <section class="cover">
+        <h1>{{ data.title }}</h1>
+        <p class="subtitle">{{ data.floors.length }} floor(s)</p>
+        <ul>
+          @for (floor of data.floors; track floor.id) {
+            <li>
+              <span>{{ floor.label }}</span>
+              <span>{{ floor.total }} AP(s)</span>
+            </li>
+          }
+        </ul>
+      </section>
+    }
+
+    @for (floor of data.floors; track floor.id) {
+      <section class="floor">
+        <h1>Floorplan: {{ floor.label }}</h1>
+        @if (floor.width && floor.length) {
+          <p class="meta">
+            Dimensions: {{ floor.width }} × {{ floor.length }} ft &nbsp;|&nbsp; Access Points:
+            {{ floor.total }} (deployed: {{ floor.deployed }}, planned: {{ floor.planned }})
+          </p>
+        } @else {
+          <p class="meta">
+            Access Points: {{ floor.total }} (deployed: {{ floor.deployed }}, planned:
+            {{ floor.planned }})
+          </p>
+        }
+
+        @if (floor.total) {
+          <p class="legend">
+            <span><span class="dot deployed"></span>deployed</span>
+            <span><span class="dot planned"></span>planned</span>
+          </p>
+        }
+
+        <figure>
+          <figcaption>Floorplan with access point positions</figcaption>
+          <img [src]="floor.image" [alt]="'Floorplan: ' + floor.label" />
+        </figure>
+
+        @if (floor.aps.length) {
+          <h2>Access point list</h2>
+          <table>
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Type</th>
+                <th>MAC address</th>
+                <th>Model</th>
+                <th>X (ft)</th>
+                <th>Y (ft)</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (ap of floor.aps; track $index) {
+                <tr>
+                  <td>{{ ap.name }}</td>
+                  <td
+                    class="type"
+                    [class.planned]="ap.type === 'planned'"
+                    [class.deployed]="ap.type === 'deployed'"
+                  >
+                    {{ ap.type === 'planned' ? 'Planned' : 'Deployed' }}
+                  </td>
+                  <td>{{ ap.mac }}</td>
+                  <td>{{ ap.model }}</td>
+                  <td>{{ coord(ap.x) }}</td>
+                  <td>{{ coord(ap.y) }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        } @else {
+          <p>No access points found on this floor.</p>
+        }
+      </section>
+    }
+
+    <footer class="report-footer">Generated {{ data.generatedAt }}</footer>
+  </article>
+} @else {
+  <p class="loading">Preparing report…</p>
+}

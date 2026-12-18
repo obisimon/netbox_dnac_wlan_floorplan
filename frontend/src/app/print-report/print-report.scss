@@ -1,0 +1,167 @@
+:host {
+  display: block;
+  padding: 0;
+  background: #fff;
+  color: #1b2a38;
+  font-family: 'Frutiger Neue', Arial, Helvetica, sans-serif;
+  font-size: 10pt;
+  line-height: 1.4;
+}
+
+.report {
+  width: 100%;
+}
+
+h1 {
+  margin: 0 0 5mm;
+  color: #0b5a8c;
+  font-size: 17pt;
+  line-height: 1.2;
+}
+
+h2 {
+  margin: 5mm 0 2mm;
+  color: #0b5a8c;
+  font-size: 11pt;
+}
+
+.cover {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 120mm;
+  break-after: page;
+}
+
+.cover .subtitle {
+  margin: 0 0 6mm;
+  color: #5b6b7a;
+  font-size: 11pt;
+}
+
+.cover ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cover li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8mm;
+  padding: 2mm 0;
+  border-bottom: 1px solid #dce3e9;
+}
+
+.floor + .floor {
+  break-before: page;
+}
+
+.meta {
+  margin: 0 0 2mm;
+  color: #5b6b7a;
+  font-size: 9pt;
+}
+
+.legend {
+  display: flex;
+  gap: 6mm;
+  margin: 0 0 3mm;
+  color: #2f4356;
+  font-size: 9pt;
+}
+
+.dot {
+  display: inline-block;
+  width: 3mm;
+  height: 3mm;
+  margin-right: 1.5mm;
+  border-radius: 50%;
+  vertical-align: middle;
+}
+
+.dot.deployed {
+  background: #2e7d32;
+}
+
+.dot.planned {
+  background: #e67e22;
+}
+
+figure {
+  margin: 0 0 4mm;
+  text-align: center;
+  break-inside: avoid;
+}
+
+figure figcaption {
+  margin-bottom: 2mm;
+  color: #5b6b7a;
+  font-size: 9pt;
+  text-align: left;
+}
+
+figure img {
+  display: block;
+  max-width: 100%;
+  max-height: 52vh;
+  margin: 0 auto;
+  border: 1px solid #dce3e9;
+}
+
+.report.landscape figure img {
+  max-height: 44vh;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 7.5pt;
+}
+
+thead {
+  display: table-header-group;
+}
+
+th {
+  padding: 1.5mm 2mm;
+  background: #2c3e50;
+  color: #fff;
+  text-align: left;
+}
+
+td {
+  padding: 1.2mm 2mm;
+  border-bottom: 1px solid #dce3e9;
+}
+
+tbody tr:nth-child(even) {
+  background: #f4f6f7;
+}
+
+tr {
+  break-inside: avoid;
+}
+
+.type.planned {
+  color: #e67e22;
+  font-weight: 600;
+}
+
+.type.deployed {
+  color: #2e7d32;
+}
+
+.report-footer {
+  margin-top: 6mm;
+  color: #8494a3;
+  font-size: 8pt;
+}
+
+.error {
+  color: #b3261e;
+}
+
+.loading {
+  color: #5b6b7a;
+}

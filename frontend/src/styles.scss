@@ -1,0 +1,19 @@
+html,
+body {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  background: #f0f4f7;
+}
+
+body.print-report {
+  background: #fff;
+}
+
+body.print-report app-root {
+  display: block;
+  min-height: 0;
+  padding: 0;
+}

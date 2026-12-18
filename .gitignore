@@ -1,0 +1,38 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.venv/
+venv/
+env/
+
+# Node / Angular
+node_modules/
+.angular/
+dist/
+out-tsc/
+
+# Local tooling / agent config
+opencode/
+.opencode/
+
+# Build output: uncomment if the Angular bundle is built in CI/deploy
+# instead of being committed.
+# static/app/
+
+# Environment / secrets
+.env
+.env.*
+!.env.example
+
+# Logs and OS/editor files
+*.log
+.DS_Store
+Thumbs.db
+.idea/

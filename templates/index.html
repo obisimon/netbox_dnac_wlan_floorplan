@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Catalyst Center Floorplan PDF</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/oblique-core.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/oblique-components.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/oblique-icons.css') }}">
+  <style>
+    /* Oblique/BIT design language applied to the lightweight Flask frontend.
+       The official non-Angular package (@oblique/design-system) is not yet
+       published, so we layer the BIT palette on top of the vendored Oblique CSS. */
+    body { background: #f0f4f7; }
+    .container { max-width: 640px; margin: 48px auto; padding: 0 16px; }
+    .card {
+      background: #ffffff; border-radius: 4px; padding: 24px;
+      border: 1px solid #dfe4e9;
+      box-shadow: 0 1px 3px rgba(44, 62, 80, .08);
+    }
+    h1 { font-size: 1.4rem; margin: 0 0 4px; color: #1c2834; }
+    .sub { color: #596978; font-size: .9rem; margin-bottom: 24px; }
+    .accent-bar { height: 4px; width: 100%; background: #99191e; border-radius: 4px 4px 0 0; }
+    label { display: block; font-size: .85rem; font-weight: 600; margin: 16px 0 6px; color: #1c2834; }
+    input, select {
+      width: 100%; padding: 10px 12px; box-sizing: border-box;
+      border: 1px solid #acb4bd; border-radius: 4px;
+      font-size: .95rem; font-family: inherit; color: #1c2834; background: #fff;
+    }
+    input:focus, select:focus { outline: none; border-color: #99191e; box-shadow: 0 0 0 2px rgba(153, 25, 30, .15); }
+    input:disabled, select:disabled { background: #f0f4f7; cursor: not-allowed; }
+    .row { display: flex; gap: 16px; }
+    .row > div { flex: 1; }
+    .actions { margin-top: 24px; display: flex; gap: 12px; }
+    button {
+      flex: 1; padding: 10px 16px; border: 0; border-radius: 4px;
+      font-size: .95rem; cursor: pointer; font-family: inherit; color: #fff;
+      background: #99191e; line-height: 1.4;
+    }
+    button:hover:not(:disabled) { background: #d8232a; }
+    button:disabled { opacity: .5; cursor: not-allowed; }
+    button.secondary { background: #2f4356; }
+    button.secondary:hover:not(:disabled) { background: #46596b; }
+    .hint { font-size: .8rem; color: #596978; margin-top: 8px; }
+    .checkrow { display: flex; align-items: center; gap: 8px; margin-top: 16px; }
+    .checkrow input { width: auto; }
+    .checkrow label { margin: 0; font-weight: 600; }
+    #msg { margin-top: 20px; display: none; }
+    #msg.ok, #msg.err { display: flex; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="accent-bar"></div>
+    <div class="card">
+      <h1>Catalyst Center &mdash; Floorplan PDF</h1>
+      <div class="sub">Export a floorplan image with access point positions to PDF</div>
+
+      <label for="host">Catalyst Center host</label>
+      <input id="host" value="{{ default_host }}" placeholder="dnac1.svz.admin.ch">
+
+      <div class="row">
+        <div>
+          <label for="username">Username</label>
+          <input id="username" value="{{ default_username }}" autocomplete="username">
+        </div>
+        <div>
+          <label for="password">Password</label>
+          <input id="password" type="password" autocomplete="current-password">
+        </div>
+      </div>
+      <div class="hint">Tip: use host <code>mock</code> to generate a sample PDF without a live Catalyst Center.</div>
+
+      <label for="search">Search (site / building / floor)</label>
+      <input id="search" placeholder="e.g. AARBAH29, Geb29, OG_03&hellip;" autocomplete="off">
+
+      <label for="site">Site</label>
+      <select id="site" disabled>
+        <option value="">Load floors first&hellip;</option>
+      </select>
+
+      <label for="building">Building</label>
+      <select id="building" disabled>
+        <option value="">&mdash;</option>
+      </select>
+
+      <label for="floor">Floor</label>
+      <select id="floor" disabled>
+        <option value="">&mdash;</option>
+      </select>
+
+      <label for="apMode">Access points</label>
+      <select id="apMode">
+        <option value="both" selected>Deployed + planned</option>
+        <option value="deployed">Deployed only</option>
+        <option value="planned">Planned only</option>
+      </select>
+      <div class="hint">Deployed APs are drawn in green, planned APs in orange.</div>
+
+      <label for="scope">Scope</label>
+      <select id="scope">
+        <option value="floor">Single floor</option>
+        <option value="building">Whole building (all floors)</option>
+        <option value="site">Whole site (all buildings)</option>
+      </select>
+
+      <div class="checkrow">
+        <input type="checkbox" id="landscape">
+        <label for="landscape">Landscape PDF (plan full page)</label>
+      </div>
+
+      <div class="actions">
+        <button id="loadBtn" class="secondary" onclick="loadFloors()">Load floors</button>
+        <button id="genBtn" onclick="generate()" disabled>Generate PDF</button>
+      </div>
+
+      <div id="msg"></div>
+    </div>
+  </div>
+
+  <script>
+    function msg(text, isErr) {
+      const el = document.getElementById('msg');
+      el.className = isErr ? 'err' : 'ok';
+      el.innerHTML =
+        '<div class="ob-alert ' + (isErr ? 'ob-alert-error' : 'ob-alert-success') + ' ob-angular">' +
+        '<div class="ob-alert-content">' + text.replace(/</g, '&lt;') + '</div></div>';
+    }
+    function creds() {
+      return {
+        host: document.getElementById('host').value.trim(),
+        username: document.getElementById('username').value.trim(),
+        password: document.getElementById('password').value,
+      };
+    }
+    let TREE = [];
+    let VIEW = [];
+
+    function filterTree(q) {
+      q = q.trim().toLowerCase();
+      if (!q) return TREE;
+      const out = [];
+      for (const s of TREE) {
+        const siteMatch = (s.name || '').toLowerCase().includes(q);
+        if (siteMatch) { out.push(s); continue; }
+        const buildings = [];
+        for (const b of s.buildings) {
+          const bMatch = (b.name || '').toLowerCase().includes(q);
+          if (bMatch) { buildings.push(b); continue; }
+          const floors = b.floors.filter(f => (f.name || '').toLowerCase().includes(q));
+          if (floors.length) buildings.push({ id: b.id, name: b.name, floors: floors });
+        }
+        if (buildings.length) out.push({ id: s.id, name: s.name, buildings: buildings });
+      }
+      return out;
+    }
+    function applyFilter() {
+      VIEW = filterTree(document.getElementById('search').value);
+      updateBuildings();
+    }
+
+    function selectedSite() {
+      return VIEW.find(s => s.id === document.getElementById('site').value) || null;
+    }
+    function selectedBuilding() {
+      const site = selectedSite();
+      return site ? (site.buildings.find(b => b.id === document.getElementById('building').value) || null) : null;
+    }
+    function updateBuildings() {
+      const siteSel = document.getElementById('site');
+      const bSel = document.getElementById('building');
+      const prevSite = siteSel.value;
+
+      siteSel.innerHTML = '';
+      for (const s of VIEW) {
+        const opt = document.createElement('option');
+        opt.value = s.id;
+        opt.textContent = s.name || s.id;
+        siteSel.appendChild(opt);
+      }
+      if (!VIEW.length) {
+        const opt = document.createElement('option');
+        opt.value = '';
+        opt.textContent = 'No site found';
+        siteSel.appendChild(opt);
+      }
+      siteSel.disabled = !VIEW.length;
+      // Rebuilding the options resets the selection to the first item, which
+      // made the displayed site (and downstream lookups) fall back to site #1.
+      const keepSite = VIEW.some(s => s.id === prevSite) ? prevSite
+                     : (VIEW.length ? VIEW[0].id : '');
+      siteSel.value = keepSite;
+      const site = selectedSite();
+
+      const prevBuilding = bSel.value;
+      bSel.innerHTML = '';
+      for (const b of (site ? site.buildings : [])) {
+        const opt = document.createElement('option');
+        opt.value = b.id;
+        opt.textContent = b.name || b.id;
+        bSel.appendChild(opt);
+      }
+      if (!(site && site.buildings.length)) {
+        const opt = document.createElement('option');
+        opt.value = '';
+        opt.textContent = 'No building';
+        bSel.appendChild(opt);
+      }
+      bSel.disabled = !(site && site.buildings.length);
+      const keepBuilding = site && site.buildings.some(b => b.id === prevBuilding)
+        ? prevBuilding
+        : (site && site.buildings.length ? site.buildings[0].id : '');
+      bSel.value = keepBuilding;
+      updateFloors();
+    }
+    function updateFloors() {
+      const building = selectedBuilding();
+      const fSel = document.getElementById('floor');
+      const prevFloor = fSel.value;
+      fSel.innerHTML = '';
+      for (const f of (building ? building.floors : [])) {
+        const opt = document.createElement('option');
+        opt.value = f.id;
+        opt.textContent = f.name || f.id;
+        fSel.appendChild(opt);
+      }
+      if (!(building && building.floors.length)) {
+        const opt = document.createElement('option');
+        opt.value = '';
+        opt.textContent = 'No floor';
+        fSel.appendChild(opt);
+      }
+      fSel.disabled = !(building && building.floors.length);
+      const keepFloor = building && building.floors.some(f => f.id === prevFloor)
+        ? prevFloor
+        : (building && building.floors.length ? building.floors[0].id : '');
+      fSel.value = keepFloor;
+      updateGenBtn();
+    }
+    async function post(url, body) {
+      const r = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      return { status: r.status, headers: r.headers, data: await r.blob() };
+    }
+    async function loadFloors() {
+      const btn = document.getElementById('loadBtn');
+      btn.disabled = true; btn.textContent = 'Loading…';
+      msg('');
+      try {
+        const r = await fetch('/api/floors', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(creds()),
+        });
+        const data = await r.json();
+        if (r.status !== 200) throw new Error(data.error || 'Failed to load floors');
+        TREE = data.tree || [];
+        applyFilter();
+        msg(`Loaded ${TREE.length} site(s), ` +
+            `${TREE.reduce((n, s) => n + s.buildings.length, 0)} building(s), ` +
+            `${TREE.reduce((n, s) => n + s.buildings.reduce((m, b) => m + b.floors.length, 0), 0)} floor(s).`);
+      } catch (e) {
+        msg(e.message, true);
+      } finally {
+        btn.disabled = false; btn.textContent = 'Load floors';
+      }
+    }
+    function updateGenBtn() {
+      const scope = document.getElementById('scope').value;
+      const ok = scope === 'site' ? !!document.getElementById('site').value
+               : scope === 'building' ? !!document.getElementById('building').value
+               : !!document.getElementById('floor').value;
+      document.getElementById('genBtn').disabled = !ok;
+    }
+    document.getElementById('search').addEventListener('input', applyFilter);
+    document.getElementById('site').addEventListener('change', updateBuildings);
+    document.getElementById('building').addEventListener('change', updateFloors);
+    document.getElementById('scope').addEventListener('change', updateGenBtn);
+    async function generate() {
+      const btn = document.getElementById('genBtn');
+      const sel = document.getElementById('floor');
+      btn.disabled = true; msg('Generating PDF…');
+      try {
+        const body = Object.assign(creds(), {
+          scope: document.getElementById('scope').value,
+          floorId: sel.value,
+          buildingId: document.getElementById('building').value,
+          siteId: document.getElementById('site').value,
+          apMode: document.getElementById('apMode').value,
+          landscape: document.getElementById('landscape').checked,
+        });
+        const r = await post('/api/generate', body);
+        if (r.status !== 200) {
+          const data = await r.data.text();
+          msg(JSON.parse(data).error || 'Generation failed', true);
+          return;
+        }
+        const url = URL.createObjectURL(r.data);
+        const a = document.createElement('a');
+        a.href = url;
+        const cd = r.headers.get('Content-Disposition') || '';
+        const m = cd.match(/filename\*=UTF-8''(.+)/);
+        a.download = m ? decodeURIComponent(m[1]) : 'floorplan.pdf';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        msg('PDF generated and downloaded.');
+      } catch (e) {
+        msg(e.message, true);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+  </script>
+</body>
+</html>
