@@ -1,0 +1,347 @@
+{% extends 'base/layout.html' %}
+
+{% block title %}WLAN Floorplan{% endblock %}
+
+{% block content %}
+<div class="row">
+  <div class="col col-md-8 col-lg-6 offset-md-2 offset-lg-3">
+    <div class="card">
+      <h5 class="card-header">Catalyst Center — Floorplan PDF</h5>
+      <div class="card-body">
+        <p class="text-muted mb-3">
+          Export a floorplan image with access point positions to PDF.
+        </p>
+
+        <div class="mb-3">
+          <label class="form-label" for="fp-host">Catalyst Center host</label>
+          <input id="fp-host" class="form-control" type="text"
+                 value="{{ configured_host }}"
+                 {% if host_locked %}readonly{% endif %}
+                 placeholder="dnac.example.com or mock"
+                 autocomplete="off">
+          <div class="form-text">
+            Use host <code>mock</code> for a sample PDF without a live Catalyst Center.
+          </div>
+        </div>
+
+        {% if needs_credentials %}
+        <div class="row mb-3">
+          <div class="col">
+            <label class="form-label" for="fp-username">Username</label>
+            <input id="fp-username" class="form-control" type="text" autocomplete="username">
+          </div>
+          <div class="col">
+            <label class="form-label" for="fp-password">Password</label>
+            <input id="fp-password" class="form-control" type="password" autocomplete="current-password">
+          </div>
+        </div>
+        {% else %}
+        <div class="alert alert-info py-2">
+          Using the configured DNAC service account.
+        </div>
+        {% endif %}
+
+        <div class="mb-3">
+          <label class="form-label" for="fp-search">Search (site / building / floor)</label>
+          <input id="fp-search" class="form-control" type="search"
+                 value="{{ default_search }}"
+                 placeholder="e.g. Building A, OG_03…" autocomplete="off">
+        </div>
+
+        {# no-ts: NetBox Tom Select freezes static options; these are filled by JS #}
+        <div class="mb-3">
+          <label class="form-label" for="fp-site">Site</label>
+          <select id="fp-site" class="form-select no-ts" disabled>
+            <option value="">Load floors first…</option>
+          </select>
+        </div>
+
+        <div class="mb-3">
+          <label class="form-label" for="fp-building">Building</label>
+          <select id="fp-building" class="form-select no-ts" disabled>
+            <option value="">—</option>
+          </select>
+        </div>
+
+        <div class="mb-3">
+          <label class="form-label" for="fp-floor">Floor</label>
+          <select id="fp-floor" class="form-select no-ts" disabled>
+            <option value="">—</option>
+          </select>
+        </div>
+
+        <div class="mb-3">
+          <label class="form-label" for="fp-apMode">Access points</label>
+          <select id="fp-apMode" class="form-select">
+            <option value="both" selected>Deployed + planned</option>
+            <option value="deployed">Deployed only</option>
+            <option value="planned">Planned only</option>
+          </select>
+          <div class="form-text">Deployed APs are drawn in green, planned APs in orange.</div>
+        </div>
+
+        <div class="mb-3">
+          <label class="form-label" for="fp-scope">Scope</label>
+          <select id="fp-scope" class="form-select">
+            <option value="floor">Single floor</option>
+            <option value="building">Whole building (all floors)</option>
+            <option value="site">Whole site (all buildings)</option>
+          </select>
+        </div>
+
+        <div class="form-check mb-3">
+          <input class="form-check-input" type="checkbox" id="fp-landscape">
+          <label class="form-check-label" for="fp-landscape">Landscape PDF</label>
+        </div>
+
+        <div id="fp-msg" class="mb-3" hidden></div>
+
+        <div class="d-flex gap-2">
+          <button type="button" id="fp-load" class="btn btn-secondary">Load floors</button>
+          <button type="button" id="fp-generate" class="btn btn-primary" disabled>Generate PDF</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block javascript %}
+{{ block.super }}
+<script>
+(function () {
+  const URLS = {
+    floors: "{% url 'plugins:netbox_dnac_wlan_floorplan:api_floors' %}",
+    generate: "{% url 'plugins:netbox_dnac_wlan_floorplan:api_generate' %}",
+  };
+  const NEEDS_CREDS = {{ needs_credentials|yesno:"true,false" }};
+
+  function csrfToken() {
+    // NetBox exposes the token on window (csrftoken cookie is often HttpOnly).
+    if (window.CSRF_TOKEN) return window.CSRF_TOKEN;
+    const meta = document.querySelector('meta[name="csrf-token"]');
+    if (meta && meta.content) return meta.content;
+    const match = document.cookie.match(/(?:^|; )csrftoken=([^;]+)/);
+    return match ? decodeURIComponent(match[1]) : '';
+  }
+
+  async function readJson(response) {
+    const ctype = response.headers.get('Content-Type') || '';
+    if (!ctype.includes('application/json')) {
+      throw new Error(
+        response.status === 403
+          ? 'CSRF/permission error (HTTP 403) — reload the page and try again'
+          : ('Unexpected response (HTTP ' + response.status + ')')
+      );
+    }
+    return response.json();
+  }
+
+  function showMsg(text, isErr) {
+    const el = document.getElementById('fp-msg');
+    el.hidden = false;
+    el.className = 'mb-3 alert ' + (isErr ? 'alert-danger' : 'alert-success');
+    el.textContent = text;
+  }
+
+  function creds() {
+    const body = { host: document.getElementById('fp-host').value.trim() };
+    if (NEEDS_CREDS) {
+      body.username = document.getElementById('fp-username').value.trim();
+      body.password = document.getElementById('fp-password').value;
+    }
+    return body;
+  }
+
+  let TREE = [];
+  let VIEW = [];
+
+  function filterTree(q) {
+    q = (q || '').trim().toLowerCase();
+    if (!q) return TREE;
+    const out = [];
+    for (const s of TREE) {
+      if ((s.name || '').toLowerCase().includes(q)) { out.push(s); continue; }
+      const buildings = [];
+      for (const b of s.buildings || []) {
+        if ((b.name || '').toLowerCase().includes(q)) { buildings.push(b); continue; }
+        const floors = (b.floors || []).filter(f =>
+          (f.name || '').toLowerCase().includes(q) ||
+          (f.label || '').toLowerCase().includes(q)
+        );
+        if (floors.length) buildings.push({ id: b.id, name: b.name, floors });
+      }
+      if (buildings.length) out.push({ id: s.id, name: s.name, buildings });
+    }
+    return out;
+  }
+
+  function selectValue(sel) {
+    // Prefer Tom Select's value when it still owns the control.
+    if (sel.tomselect) return sel.tomselect.getValue();
+    return sel.value;
+  }
+
+  function selectedSite() {
+    return VIEW.find(s => s.id === selectValue(document.getElementById('fp-site'))) || null;
+  }
+  function selectedBuilding() {
+    const site = selectedSite();
+    return site
+      ? ((site.buildings || []).find(b => b.id === selectValue(document.getElementById('fp-building'))) || null)
+      : null;
+  }
+
+  function fillSelect(sel, items, emptyLabel) {
+    // NetBox auto-enhances <select class="form-select"> with Tom Select, which
+    // freezes the option list. Destroy it and keep native selects for cascading.
+    const prev = selectValue(sel);
+    if (sel.tomselect) {
+      try { sel.tomselect.destroy(); } catch (e) { /* ignore */ }
+    }
+    sel.classList.add('no-ts');
+    // Tom Select leaves the native select visually hidden — restore it.
+    sel.classList.remove('tomselected', 'ts-hidden-accessible');
+    sel.removeAttribute('tabindex');
+    sel.style.display = '';
+    sel.style.visibility = '';
+    sel.innerHTML = '';
+    if (!items.length) {
+      const opt = document.createElement('option');
+      opt.value = '';
+      opt.textContent = emptyLabel;
+      sel.appendChild(opt);
+      sel.disabled = true;
+      sel.value = '';
+      return;
+    }
+    for (const item of items) {
+      const opt = document.createElement('option');
+      opt.value = item.id;
+      opt.textContent = item.name || item.label || item.id;
+      sel.appendChild(opt);
+    }
+    sel.disabled = false;
+    sel.value = items.some(i => String(i.id) === String(prev)) ? prev : items[0].id;
+  }
+
+  function updateBuildings() {
+    VIEW = filterTree(document.getElementById('fp-search').value);
+    fillSelect(document.getElementById('fp-site'), VIEW, 'No site found');
+    const site = selectedSite();
+    fillSelect(
+      document.getElementById('fp-building'),
+      site ? (site.buildings || []) : [],
+      'No building'
+    );
+    updateFloors();
+  }
+
+  function updateFloors() {
+    const building = selectedBuilding();
+    fillSelect(
+      document.getElementById('fp-floor'),
+      building ? (building.floors || []) : [],
+      'No floor'
+    );
+    document.getElementById('fp-generate').disabled =
+      !(building && building.floors && building.floors.length);
+  }
+
+  async function loadFloors() {
+    const btn = document.getElementById('fp-load');
+    btn.disabled = true;
+    btn.textContent = 'Loading…';
+    try {
+      const r = await fetch(URLS.floors, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRFToken': csrfToken(),
+        },
+        credentials: 'same-origin',
+        body: JSON.stringify(creds()),
+      });
+      const data = await readJson(r);
+      if (!r.ok) throw new Error(data.error || ('HTTP ' + r.status));
+      TREE = data.tree || [];
+      updateBuildings();
+      showMsg(
+        (data.mock ? 'Mock data: ' : '') +
+        (TREE.length + ' site(s) loaded'),
+        false
+      );
+    } catch (err) {
+      TREE = [];
+      updateBuildings();
+      showMsg(err.message || String(err), true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Load floors';
+    }
+  }
+
+  async function generate() {
+    const btn = document.getElementById('fp-generate');
+    btn.disabled = true;
+    btn.textContent = 'Generating…';
+    const scope = document.getElementById('fp-scope').value;
+    const body = {
+      ...creds(),
+      scope,
+      apMode: document.getElementById('fp-apMode').value,
+      landscape: document.getElementById('fp-landscape').checked,
+      siteId: document.getElementById('fp-site').value,
+      buildingId: document.getElementById('fp-building').value,
+      floorId: document.getElementById('fp-floor').value,
+      siteName: document.getElementById('fp-search').value.trim(),
+    };
+    try {
+      const r = await fetch(URLS.generate, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRFToken': csrfToken(),
+        },
+        credentials: 'same-origin',
+        body: JSON.stringify(body),
+      });
+      const ctype = r.headers.get('Content-Type') || '';
+      if (!r.ok) {
+        let err = 'HTTP ' + r.status;
+        if (ctype.includes('application/json')) {
+          const data = await r.json();
+          err = data.error || err;
+        }
+        throw new Error(err);
+      }
+      const blob = await r.blob();
+      let filename = 'floorplan.pdf';
+      const cd = r.headers.get('Content-Disposition') || '';
+      const m = cd.match(/filename="([^"]+)"/);
+      if (m) filename = m[1];
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(a.href);
+      showMsg('PDF downloaded: ' + filename, false);
+    } catch (err) {
+      showMsg(err.message || String(err), true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Generate PDF';
+      updateFloors();
+    }
+  }
+
+  document.getElementById('fp-load').addEventListener('click', loadFloors);
+  document.getElementById('fp-generate').addEventListener('click', generate);
+  document.getElementById('fp-search').addEventListener('input', updateBuildings);
+  document.getElementById('fp-site').addEventListener('change', updateBuildings);
+  document.getElementById('fp-building').addEventListener('change', updateFloors);
+})();
+</script>
+{% endblock %}
